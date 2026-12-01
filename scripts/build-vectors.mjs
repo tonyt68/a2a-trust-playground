@@ -24,7 +24,7 @@ import {
   WEBAUTHN_OWNER_KP_OID, subjectCN, TRUST_DOMAIN,
 } from '../src/x509.js';
 import {
-  spawnAcrossOrganizations, childOf, parentOf, issueRaw, setInForcePolicy, reissueThroughRegistry, resignPolicy,
+  spawnAcrossOrganizations, childOf, parentOf, issueRaw, setInForcePolicy, reissueThroughRegistry, resignPolicy, publishRegistryState,
 } from '../src/scenarios.js';
 import { entryPreimage } from '../src/audit-chain.js';
 import { Registry, issueCertificate, toPem, generateKeyPair, newAgentId } from '../src/mint.js';
@@ -333,6 +333,62 @@ export async function buildVectors({ now = new Date() } = {}) {
       await requests('a token outliving its certificate', '10.6', 'A token, validly signed by the issuer, whose exp is an hour after the certificate\'s notAfter.',
         [[parent, tLong, await proof(parent, tLong)]], refusedAt(6, 'ERR_DELEGATION_LIFETIME')),
     ],
+  };
+
+  // ── 11: grant revocation followed by delegated requests (§13.4, §10.6) ──
+  const transition = clone(cross);
+  const grantLayer = await DelegationLayer.create();
+  const grantParent = agent(parentOf(transition)), grantChild = agent(childOf(transition));
+  for (const a of [grantParent, grantChild]) grantLayer.register(`client:${a.id}`, a.id);
+  const grantTokens = new Map();
+  for (const a of [grantParent, grantChild]) {
+    grantTokens.set(a.id, await grantLayer.issueToken({ person: 'person-1', certPem: a.certPem, clientId: `client:${a.id}`, now }));
+  }
+  const before = publicDocument(transition);
+  const grantConfig = {
+    trust_anchor: before.chain[0].cert_pem, audience: RP_AUDIENCE,
+    issuers: { [DELEGATION_ISSUER]: { alg: 'ES256',
+      public_jwk: await crypto.subtle.exportKey('jwk', grantLayer.keys.publicKey),
+      client_claim: 'client_id', registrations: Object.fromEntries(grantLayer.registrations) } },
+    proof_window_seconds: 60, started_at: new Date(now.getTime() - 60_000).toISOString(),
+  };
+  // Replay the exported public configuration, not private generator state.
+  const publicKey = await crypto.subtle.importKey('jwk',
+    grantConfig.issuers[DELEGATION_ISSUER].public_jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+  const party = new RelyingParty({ caPem: grantConfig.trust_anchor, crl: structuredClone(before.crl),
+    audience: grantConfig.audience, startedAt: new Date(grantConfig.started_at),
+    issuers: { [DELEGATION_ISSUER]: { publicKey, alg: 'ES256', clientClaim: 'client_id',
+      registrations: new Map(Object.entries(grantConfig.issuers[DELEGATION_ISSUER].registrations)) } } });
+  const request = async (a, expected) => {
+    const t = grantTokens.get(a.id), p = await proof(a, t);
+    const actual = await outcome(party, a, t, p);
+    if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(`grant transition: ${JSON.stringify(actual)} != ${JSON.stringify(expected)}`);
+    return { certificate: a.certPem, token: t, dpop_proof: p, htm: 'GET', htu, expected };
+  };
+  const accepted = { result: 'ACCEPTED' };
+  const priorRequests = [await request(grantChild, accepted), await request(grantParent, accepted)];
+  const grantRegistry = await Registry.fromDocument(transition, { now });
+  const grantId = transition.grant.body.grant_id;
+  const serials = await grantRegistry.revokeGrant(grantId, { now });
+  publishRegistryState(transition, grantRegistry);
+  const childSerial = serialHex(parseCertificate(grantChild.certPem)), parentSerial = serialHex(parseCertificate(grantParent.certPem));
+  if (serials.length !== 1 || serials[0] !== childSerial || serials.includes(parentSerial)
+    || !transition.crl.certificates.some(e => e.serial === childSerial && e.reason === 'privilegeWithdrawn')) throw new Error('grant transition: incorrect certificate revocation');
+  const after = publicDocument(transition);
+  // Explicit state refresh; same relying party and proof replay cache.
+  party.crl = structuredClone(after.crl);
+  const laterRequests = [await request(grantChild, { result: 'REFUSED', error_code: 'ERR_DELEGATION_IDENTITY', check: 1 }),
+    await request(grantParent, accepted)];
+  let spawnError;
+  try { await reissueThroughRegistry(transition, childOf(transition), {}, { now, grant: transition.grant }); }
+  catch (e) { spawnError = e.code; }
+  if (spawnError !== 'ERR_GRANT_REVOKED') throw new Error(`grant transition: new spawn returned ${spawnError}`);
+  files['11-grant-revocation-delegation.json'] = {
+    description: 'Grant revocation and delegated requests (§13.4, §10.6) with explicit revocation-state refresh, fresh DPoP proofs and unchanged tokens; the parent remains authorized because it was not issued under the revoked grant. Does not measure propagation delay.',
+    relying_party: grantConfig, grant_id: grantId,
+    before: { document: before, requests: priorRequests },
+    transition: { action: 'revoke_grant', expected_revoked_serials: [childSerial], unaffected_serial: parentSerial },
+    after: { document: after, requests: laterRequests, new_spawn_expected: { refused: 'ERR_GRANT_REVOKED' } },
   };
 
   return { draft: DRAFT, generated_at: now.toISOString(), files };

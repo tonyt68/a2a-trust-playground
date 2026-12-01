@@ -22,7 +22,7 @@ describe('§16.3 — the -04 vectors', () => {
     expect(Object.keys(built.files).sort()).toEqual([
       '01-single-organization.json', '02-cross-organization-grant.json', '03-certificate-profile.json',
       '04-time-windows.json', '05-signers-and-rules.json', '06-encoding.json', '07-webauthn-owner.json',
-      '08-time-of-attestation.json', '09-registry.json', '10-delegated-requests.json',
+      '08-time-of-attestation.json', '09-registry.json', '10-delegated-requests.json', '11-grant-revocation-delegation.json',
     ]);
   });
   for (const [name, code] of [
@@ -60,6 +60,17 @@ describe('§16.3 — the -04 vectors', () => {
     expect(cases['a replayed proof'].map((r) => r.result)).toEqual(['ACCEPTED', 'REFUSED']);
     expect(cases['alg none'][0]).toMatchObject({ check: 3 });
     expect(cases['a token outliving its certificate'][0]).toMatchObject({ check: 6 });
+  });
+  it('§13.4 and §10.6: refreshed grant revocation refuses only the affected delegated request', () => {
+    const v = built.files['11-grant-revocation-delegation.json'];
+    expect(v.before.requests.map(r => r.expected.result)).toEqual(['ACCEPTED', 'ACCEPTED']);
+    expect(v.after.requests.map(r => r.expected)).toEqual([
+      { result: 'REFUSED', error_code: 'ERR_DELEGATION_IDENTITY', check: 1 }, { result: 'ACCEPTED' },
+    ]);
+    expect(v.after.requests.map(r => r.token)).toEqual(v.before.requests.map(r => r.token));
+    expect(v.after.requests[0].dpop_proof).not.toBe(v.before.requests[0].dpop_proof);
+    expect(v.after.document.crl.grants).toContain(v.grant_id);
+    expect(v.after.new_spawn_expected.refused).toBe('ERR_GRANT_REVOKED');
   });
   it('carry no private key', () => {
     const text = JSON.stringify(built);
