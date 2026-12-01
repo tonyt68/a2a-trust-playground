@@ -156,7 +156,7 @@ anything that does not implement the draft**:
 corepack enable                  # once: runs the pnpm version package.json pins
 pnpm install --frozen-lockfile
 pnpm dev             # http://127.0.0.1:9100 — hot bundle, no build step
-pnpm test            # 1031 unit tests
+pnpm test            # 1044 unit tests
 pnpm test:coverage   # the same, with line coverage over the validator modules
 pnpm test:e2e        # builds, then 299 assertions against the built file, offline, in Chrome
 pnpm test:roundtrip  # 88 checks by python-cryptography and OpenSSL, sharing no code with the page
@@ -224,7 +224,7 @@ page-level control does.
 
 ## Testing
 
-1031 unit tests, 299 end-to-end assertions, 88 round-trip checks. Line coverage
+1044 unit tests, 299 end-to-end assertions, 88 round-trip checks. Line coverage
 of the validator modules is 97.8%, with 99.3% of functions exercised. The page
 module is measured by the browser suite instead. The tests that matter most are **differential**:
 

@@ -8,6 +8,7 @@
  */
 import { writeFileSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { buildVectors } from './build-vectors.mjs';
+import { vectorRow } from './vector-readme.mjs';
 
 const root = new URL('..', import.meta.url).pathname;
 const out = `${root}docs/draft/vectors/`;
@@ -28,12 +29,8 @@ for (const [file, body] of Object.entries(files)) {
   writeFileSync(`${out}${file}`, `${JSON.stringify(content, null, 2)}\n`);
 }
 
-const rows = Object.entries(files).map(([file, body]) => {
-  const what = Array.isArray(body)
-    ? body.map((v) => `${v.name} (${v.expected.verdict === 'PASS' ? 'PASS' : v.expected.error_code})`).join('; ')
-    : body.cases ? body.cases.map((c) => c.name).join('; ') : body.description;
-  return `| \`${file}\` | ${what} |`;
-});
+// The same rows tests/vector-readme.test.js checks against the committed README.
+const rows = Object.entries(files).map(([file, body]) => vectorRow(file, body));
 
 writeFileSync(`${out}README.md`, `# Test vectors — ${draft}
 
