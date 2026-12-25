@@ -29,9 +29,10 @@ describe('the browser suite fails closed', () => {
     expect(config.test.hookTimeout).toBeGreaterThanOrEqual(60_000);
   });
 
-  it('pnpm test:coverage regenerates the 24-hour certificate fixtures first, as pnpm test does', () => {
+  it('pnpm test and pnpm test:coverage regenerate the 24-hour certificate fixtures first', () => {
     const scripts = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).scripts;
-    expect(scripts.pretest).toMatch(/gen-cert-fixtures\.sh/);
+    // Not a pretest script: pnpm-workspace.yaml's ignoreScripts skips those.
+    expect(scripts.test).toMatch(/^sh scripts\/gen-cert-fixtures\.sh >\/dev\/null && vitest run/);
     expect(scripts['test:coverage']).toMatch(/^sh scripts\/gen-cert-fixtures\.sh >\/dev\/null && vitest run --coverage/);
   });
 });

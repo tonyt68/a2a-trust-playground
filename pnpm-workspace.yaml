@@ -1,5 +1,13 @@
+# Supply chain: refuse any package version (transitive ones too) published less
+# than 14 days ago, in minutes, and run no package's install scripts. The
+# sha512 of every package is in pnpm-lock.yaml; pnpm refuses a download that
+# doesn't match.
+minimumReleaseAge: 20160
+ignoreScripts: true
+# Reviewed: esbuild's install script only speeds up its command line; it works
+# without it.
 allowBuilds:
-  esbuild: true
+  esbuild: false
 
 # Transitive test-toolchain packages pinned past known advisories, each to the
 # newest fixed release at least two weeks old (2026-11-24):
